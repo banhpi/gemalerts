@@ -1,0 +1,28 @@
+# Node dependencies
+node_modules/
+
+# Electron build outputs (too large for git; upload to GitHub Releases instead)
+dist/
+
+# Generated web bundle (rebuilt via npm run build:web)
+www/
+
+# Capacitor synced web assets & Android build caches
+android/app/src/main/assets/public/
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+*.apk
+*.aab
+*.exe
+
+# Local AI assistant rules & progress tracking
+.clinerules
+.clinerules/
+PROGRESS.md
+
+# Logs & OS junk
+npm-debug.log*
+.DS_Store
+Thumbs.db

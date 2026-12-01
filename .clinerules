@@ -1,0 +1,24 @@
+# Gem Alerts Project Rules
+
+## Workflow & Memory
+- Keep code clean, simple, and avoid overcomplication. Ask clarifying questions in Plan Mode before large multi-file edits.
+- For multi-step tasks, maintain a short `PROGRESS.md` checklist (`[x]` done / `[ ]` remaining, max 20 lines) in the repo root. Read `PROGRESS.md` first after any context compaction or new task.
+- Stay strictly scoped to the requested platform (Android `.apk` vs. Windows `.exe`). Never modify the other platform unless explicitly asked.
+
+## Environment & Shell (Windows PowerShell 7)
+- Always use valid PowerShell syntax (`2>$null`, `Get-ChildItem`, `Select-String`). Never use Linux `/dev/null` or `grep`.
+- Use Node.js or Python scripts for generating binary assets (such as `.wav` or `.ico` files).
+
+## Dual-Platform Architecture
+- `fieldBosses.js`, `weeklySchedule.js`, and `renderer.js` are shared between Electron (Windows) and Capacitor (Android).
+- Any Android-only hooks inside shared files must use safe optional chaining (`window.__gemResyncAlarms?.()`) so they cleanly no-op on Electron.
+- Android web assets live in `web/` and build into `www/` via `npm run build:web` followed by `npx cap sync android`. Never edit `www/` directly.
+
+## Android / Capacitor Rules
+- Use `@capacitor/local-notifications` (`window.Capacitor?.Plugins?.LocalNotifications`). Do not write custom Kotlin/Java unless explicitly requested.
+- Android `res/raw/` filenames must be lowercase letters/numbers/underscores only (no hyphens or uppercase).
+- Notification IDs must be deterministic 32-bit integers (`< 2,147,483,647`) in separate non-colliding ranges for custom timers vs. field bosses.
+
+## Windows / Electron Rules
+- `appId` is `'com.gem.alerts'`. Keep `app.setAppUserModelId('com.gem.alerts')` aligned with `package.json`.
+- Load packaged assets via `getAssetPath(...)` / `nativeImage.createFromPath(...)`. Keep external binaries (like `node-notifier/vendor/**`) listed in `build.asarUnpack` in `package.json`.

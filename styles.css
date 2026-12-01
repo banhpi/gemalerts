@@ -1,0 +1,1009 @@
+/* Basic theme for GEM Alerts */
+:root {
+  --navy-bg: #0d1321;
+  --card-bg: #162033;
+  --border-color: #26344f;
+  --gold-accent: #d4af37;
+  --text-primary: #f1f5f9;
+  --text-secondary: #a0aec0;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --info: #60a5fa;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  background-color: var(--navy-bg);
+  color: var(--text-primary);
+  height: 100vh;
+}
+
+.app-container {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Banner Styles */
+.banner-container {
+  width: 100%;
+  height: 160px;
+  background-color: var(--navy-bg);
+  overflow: hidden;
+  position: relative;
+}
+
+.banner-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Mobile: scale the banner to fit instead of cropping the "GEM ALE" text.
+   The container drops its fixed 160px height so the image keeps its ratio. */
+@media (max-width: 600px) {
+  .banner-container {
+    height: auto;
+  }
+  .banner-container img {
+    width: 100%;
+    height: auto;
+    object-fit: contain;
+  }
+}
+
+/* Toolbar */
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 2rem;
+  background-color: var(--card-bg);
+  border-bottom: 1px solid var(--border-color);
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+/* Sound settings (header): compact chime preset selector + volume slider */
+.sound-settings {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sound-settings-icon {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.sound-select {
+  width: auto;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: border-color 0.2s ease;
+}
+
+.sound-select:focus {
+  outline: none;
+  border-color: var(--gold-accent);
+}
+
+.sound-volume {
+  width: 90px;
+  accent-color: var(--gold-accent);
+  cursor: pointer;
+}
+
+/* Header */
+.header-bar {
+  background-color: var(--card-bg);
+  border-bottom: 1px solid var(--border-color);
+  padding: 1rem 2rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.app-title {
+  font-size: 1.8rem;
+  color: var(--gold-accent);
+  margin: 0;
+}
+
+.header-controls {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Category Tabs */
+.category-tabs {
+  display: flex;
+  background-color: var(--card-bg);
+  border-bottom: 1px solid var(--border-color);
+  padding: 0.5rem 1rem;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+
+.tab {
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 0.5rem 1rem;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-size: 0.9rem;
+}
+
+.tab:hover {
+  background-color: rgba(212, 175, 55, 0.1);
+}
+
+.tab.active {
+  background-color: var(--gold-accent);
+  color: var(--navy-bg);
+  font-weight: bold;
+}
+
+/* Timer Card */
+.timer-card {
+  background-color: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 1.5rem;
+  margin: 1rem;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  position: relative;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.timer-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 12px rgba(0, 0, 0, 0.15);
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  margin-bottom: 1rem;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.card-image {
+  width: 100px;
+  height: 100px;
+  border-radius: 8px;
+  object-fit: contain;
+  background-color: var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  flex-shrink: 0;
+  margin-right: 1rem;
+}
+
+.boss-portrait {
+  height: 85px;
+  width: 85px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.card-info {
+  flex: 1;
+  min-width: 200px;
+}
+
+.card-title {
+  font-size: 1.3rem;
+  margin-bottom: 0.25rem;
+  color: var(--text-primary);
+}
+
+.card-category {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  border-radius: 12px;
+  font-size: 0.8rem;
+  font-weight: bold;
+  margin-bottom: 0.5rem;
+}
+
+.category-boss {
+  background-color: rgba(248, 113, 113, 0.2);
+  color: var(--danger);
+}
+
+.category-faction-war {
+  background-color: rgba(96, 165, 250, 0.2);
+  color: var(--info);
+}
+
+.category-faction-dungeon {
+  background-color: rgba(74, 222, 128, 0.2);
+  color: var(--success);
+}
+
+.category-lod-night {
+  background-color: rgba(129, 140, 248, 0.2);
+  color: #818cf8;
+}
+
+.countdown {
+  font-family: 'Courier New', monospace;
+  font-size: 2rem;
+  font-weight: bold;
+  text-align: center;
+  margin: 1rem 0;
+  color: var(--gold-accent);
+  text-shadow: 0 0 8px rgba(212, 175, 55, 0.3);
+}
+
+.card-details {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 1rem;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.status-pill {
+  padding: 0.25rem 0.75rem;
+  border-radius: 12px;
+  font-size: 0.8rem;
+  font-weight: bold;
+}
+
+.status-upcoming {
+  background-color: rgba(74, 222, 128, 0.2);
+  color: var(--success);
+}
+
+.window-label {
+  font-size: 0.9rem;
+  font-weight: bold;
+  color: var(--gold-accent);
+  margin-top: 0.5rem;
+}
+
+.status-soon {
+  background-color: rgba(251, 191, 36, 0.2);
+  color: var(--warning);
+}
+
+.status-live {
+  background-color: rgba(248, 113, 113, 0.2);
+  color: var(--danger);
+}
+
+.card-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.btn {
+  padding: 0.5rem 1rem;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: bold;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.btn-primary {
+  background-color: var(--gold-accent);
+  color: var(--navy-bg);
+}
+
+.btn-secondary {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+}
+
+.btn-danger {
+  background-color: var(--danger);
+  color: white;
+}
+
+.btn-success {
+  background-color: var(--success);
+  color: white;
+}
+
+.btn:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+
+/* Modal */
+.modal {
+  display: none;
+  position: fixed;
+  z-index: 1000;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(2px);
+}
+
+.modal-content {
+  background-color: var(--card-bg);
+  margin: 5% auto;
+  padding: 2rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  width: 90%;
+  max-width: 600px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+  position: relative;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1.5rem;
+}
+
+.modal-close {
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  font-size: 1.5rem;
+  cursor: pointer;
+  padding: 0;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.modal-close:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Form Elements */
+.form-group {
+  margin-bottom: 1.25rem;
+}
+
+.form-group label {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-weight: bold;
+  color: var(--text-primary);
+}
+
+.form-control {
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-size: 1rem;
+  transition: border-color 0.2s ease;
+}
+
+.form-control:focus {
+  outline: none;
+  border-color: var(--gold-accent);
+}
+
+.checkbox-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.checkbox-group label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: normal;
+  cursor: pointer;
+}
+
+.checkbox-group input[type="checkbox"] {
+  accent-color: var(--gold-accent);
+}
+
+.timer-type-details {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.timer-type-details .form-group {
+  margin-bottom: 0.75rem;
+}
+
+/* Modal title row with faction emblem preview */
+.modal-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.modal-emblem {
+  display: none;
+  width: 72px;
+  height: 72px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background-color: var(--border-color);
+  align-items: center;
+  justify-content: center;
+}
+
+.modal-emblem svg,
+.card-image svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* Schedule label shown under the countdown (e.g. Every Friday · 20:00) */
+.schedule-label {
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  margin-top: -0.5rem;
+  margin-bottom: 1rem;
+}
+
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+}
+
+/* Additional form elements */
+.time-shortcut {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.time-shortcut input {
+  width: auto;
+  flex: 1;
+}
+
+.interval-input {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.interval-input input {
+  width: auto;
+  flex: 1;
+}
+
+/* Form row for side-by-side fields */
+.form-row {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.form-row .form-group {
+  flex: 1;
+}
+
+.image-picker-container {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.image-picker-container button {
+  flex-shrink: 0;
+}
+
+/* Form Controls Styling */
+.form-control {
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background-color: #0d1321;
+  color: #f1f5f9;
+  font-size: 1rem;
+  transition: border-color 0.2s ease;
+  color-scheme: dark;
+}
+
+.form-control:focus {
+  outline: none;
+  border-color: var(--gold-accent);
+}
+
+/* Dark navy styling for plain modal form inputs (text / number / time / select / textarea) */
+input[type="text"],
+input[type="number"],
+input[type="time"],
+select,
+textarea {
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid #475569;
+  border-radius: 4px;
+  color-scheme: dark;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+input[type="text"]:focus,
+input[type="number"]:focus,
+input[type="time"]:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: #d4a843;
+  box-shadow: 0 0 0 2px rgba(212, 168, 67, 0.25);
+}
+
+select option {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+/* Days-of-week toggle pills in the modal */
+.checkbox-group label:has(.day-toggle) {
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  background: #0f172a;
+  border: 1px solid #475569;
+  color: #f8fafc;
+  font-size: 0.85rem;
+  user-select: none;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.checkbox-group label:has(.day-toggle):hover {
+  border-color: #d4a843;
+  background-color: rgba(212, 168, 67, 0.08);
+}
+
+.checkbox-group label:has(.day-toggle.checked) {
+  background-color: rgba(212, 168, 67, 0.15);
+  border-color: #d4a843;
+  color: #fde68a;
+  font-weight: 600;
+}
+
+.day-toggle {
+  accent-color: #d4a843;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .header-bar {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+  
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+  
+  .category-tabs {
+    justify-content: center;
+  }
+  
+  .timer-card {
+    margin: 0.5rem;
+    padding: 1rem;
+  }
+  
+  .card-details {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+  
+  .modal-content {
+    margin: 10% auto;
+    padding: 1rem;
+    width: 95%;
+  }
+  
+  /* Mobile form row */
+  .form-row {
+    flex-direction: column;
+    gap: 1rem;
+  }
+}
+
+/* ===================== Field Bosses Panel ===================== */
+
+/* Field boss filter rows: two unified dark bars */
+.boss-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 2rem 0.25rem;
+}
+
+.boss-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.75rem;
+  background-color: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+.tab-btn {
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 0.5rem 1rem;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-size: 0.9rem;
+}
+
+.tab-btn:hover {
+  background-color: rgba(212, 175, 55, 0.1);
+}
+
+.tab-btn.active {
+  background-color: var(--gold-accent);
+  border-color: var(--gold-accent);
+  color: var(--navy-bg);
+  font-weight: bold;
+}
+
+/* Tier groups */
+.boss-tier-group {
+  padding: 1rem 2rem 0;
+}
+
+.boss-tier-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  margin-bottom: 0.75rem;
+}
+
+.boss-tier-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background-color: var(--tier-color, var(--gold-accent));
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+/* Card grid */
+.boss-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 1rem;
+  padding-bottom: 1.5rem;
+}
+
+.boss-card {
+  display: flex;
+  align-items: flex-start;
+  background-color: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 1rem;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.boss-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 12px rgba(0, 0, 0, 0.15);
+}
+
+.boss-portrait-wrapper {
+  width: 96px;
+  height: 96px;
+  border-radius: 8px;
+  background-color: var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: 1rem;
+  overflow: hidden;
+}
+
+.boss-card .boss-portrait {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+}
+
+.boss-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.boss-name {
+  font-size: 1.1rem;
+  font-weight: bold;
+  color: var(--text-primary);
+}
+
+.boss-region {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  margin-bottom: 0.5rem;
+}
+
+.boss-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.boss-chip {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  font-weight: bold;
+  background-color: rgba(96, 165, 250, 0.15);
+  color: var(--info);
+}
+
+.boss-chip--cadence {
+  background-color: rgba(212, 175, 55, 0.15);
+  color: var(--gold-accent);
+}
+
+.boss-timer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.boss-timer-label {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.boss-timer-countdown {
+  font-size: 1.5rem;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.boss-timer-countdown--zero {
+  color: var(--danger);
+}
+
+.boss-timer-countdown--unset {
+  font-size: 1.25rem;
+  color: var(--text-secondary);
+}
+
+.boss-actions {
+  margin-top: 0.75rem;
+  display: flex;
+  gap: 0.5rem;
+}
+
+.boss-actions .btn {
+  flex: 1;
+}
+
+.empty-state {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 2rem 1rem;
+  color: var(--text-secondary);
+  background-color: rgba(255, 255, 255, 0.03);
+  border: 1px dashed var(--border-color);
+  border-radius: 8px;
+}
+
+/* Sync modal */
+#sync-modal {
+  z-index: 2000;
+}
+
+#sync-modal .modal-content {
+  max-width: 480px;
+}
+
+/* ===== Spawn alert toggles: per-boss bell + tier quick-toggle pills ===== */
+
+/* Bell toggle button on each boss card (sits left of Sync Timer / Reset) */
+.boss-notify-btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+.boss-notify-btn:hover {
+  background-color: rgba(212, 175, 55, 0.12);
+}
+.boss-notify-btn:focus-visible {
+  outline: 2px solid var(--gold-accent);
+  outline-offset: 2px;
+}
+/* Muted state: dimmed + a red slash across the bell */
+.boss-notify-btn--muted {
+  opacity: 0.45;
+}
+.boss-notify-btn--muted::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 50%;
+  height: 2px;
+  background-color: var(--danger);
+  transform: rotate(-24deg);
+  border-radius: 1px;
+}
+
+/* Separator + label between tier filters and spawn alert pills (row 2) */
+.boss-tabs-sep {
+  align-self: stretch;
+  width: 1px;
+  background-color: var(--border-color);
+  margin: 0.25rem 0.35rem;
+}
+.boss-tabs-label {
+  align-self: center;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* Tier quick-toggle pills (30m / 10h / 13h) */
+.tier-pill {
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 0.45rem 0.9rem;
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+}
+.tier-pill:hover {
+  background-color: rgba(212, 175, 55, 0.12);
+}
+.tier-pill:focus-visible {
+  outline: 2px solid var(--gold-accent);
+  outline-offset: 2px;
+}
+.tier-pill--on {
+  background-color: rgba(74, 222, 128, 0.15);
+  border-color: var(--success);
+  color: var(--success);
+  font-weight: bold;
+}
+.tier-pill--mixed {
+  background-color: rgba(212, 175, 55, 0.12);
+  border-color: var(--gold-accent);
+  color: var(--gold-accent);
+}
+.tier-pill--off {
+  opacity: 0.55;
+}
+
+/* In-app toast stack (top-right) */
+.gem-toast-stack {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+.gem-toast {
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.8rem 1rem;
+  background-color: var(--card-bg);
+  border: 1px solid var(--gold-accent);
+  border-left: 4px solid var(--gold-accent);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  color: var(--text-primary);
+  opacity: 0;
+  transform: translateX(16px);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.gem-toast strong {
+  font-size: 0.95rem;
+}
+.gem-toast span {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+.gem-toast--show {
+  opacity: 1;
+  transform: translateX(0);
+}

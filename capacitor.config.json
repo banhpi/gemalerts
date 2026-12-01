@@ -1,0 +1,9 @@
+{
+  "appId": "com.gemalerts.app",
+  "appName": "GEM Alerts",
+  "webDir": "www",
+  "backgroundColor": "#1a1a1f",
+  "server": {
+    "androidScheme": "https"
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "name": "gem-alerts",
+  "version": "1.0.1",
+  "description": "GEM (Guild of Dusk) Alerts — boss spawn timers, LoD: Night and faction event reminders with native Windows notifications",
+  "author": "BanhPi",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win",
+    "build:web": "node build-web.js",
+    "sync:android": "npx cap sync android",
+    "apk:debug": "npm run build:web && npm run sync:android && cd android && gradlew.bat assembleDebug",
+    "apk:release": "npm run build:web && npm run sync:android && cd android && gradlew.bat assembleRelease"
+  },
+  "build": {
+    "copyright": "Copyright © 2026 BanhPi",
+    "appId": "com.gem.alerts",
+    "productName": "GEM Alerts",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "styles.css",
+      "renderer.js",
+      "fieldBosses.js",
+      "weeklySchedule.js",
+      "gem_boss_timers.json",
+      "banner.png",
+      "boss_icons/**",
+      "!node_modules/@capacitor/**"
+    ],
+    "extraResources": [
+      "icon.ico",
+      "tray-icon.png"
+    ],
+    "compression": "maximum",
+    "asarUnpack": [
+      "node_modules/node-notifier/vendor/**"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "icon.ico",
+      "artifactName": "gem-alerts-setup.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "deleteAppDataOnUninstall": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createStartMenuShortcut": true,
+      "createDesktopShortcut": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/local-notifications": "^8.3.1",
+    "node-notifier": "^10.0.1"
+  }
+}

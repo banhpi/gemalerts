@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GEM Alerts</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <!-- Banner Image -->
+    <div class="banner-container">
+        <img src="banner.png" alt="GEM Alerts Banner" class="banner-image">
+    </div>
+    
+    <div class="app-container">
+        <!-- Toolbar with filter tabs, buttons and checkbox -->
+        <div class="toolbar">
+            <!-- Category Filter Tabs -->
+            <div class="category-tabs">
+                <button class="tab active" data-category="all">All</button>
+                <button class="tab" data-category="boss">Boss</button>
+                <button class="tab" data-category="faction-war">Faction War</button>
+                <button class="tab" data-category="faction-dungeon">Faction Dungeon</button>
+                <button class="tab" data-category="lod-night">LoD: Night</button>
+            </div>
+            
+            <!-- Toolbar Controls -->
+            <div class="toolbar-controls">
+                <label class="checkbox-label">
+                    <input type="checkbox" id="start-minimized-checkbox"> 
+                    Start Minimized to Tray
+                </label>
+                <div class="sound-settings" title="Alert sound settings">
+                    <span class="sound-settings-icon" aria-hidden="true">🔊</span>
+                    <select id="chime-preset" class="sound-select" aria-label="Alert sound">
+                        <option value="gentle-chime">Gentle Chime</option>
+                        <option value="crystal-bell">Crystal Bell</option>
+                        <option value="war-horn">War Horn</option>
+                        <option value="double-ping">Double Ping</option>
+                        <option value="muted">Muted (Silent)</option>
+                    </select>
+                    <input type="range" id="chime-volume" class="sound-volume" min="0" max="100" value="35" aria-label="Alert volume" title="Alert volume (0–100)">
+                </div>
+                <button id="test-alert-btn" class="btn btn-secondary">Test Alert</button>
+                <button id="add-timer-btn" class="btn btn-primary">+ Add Timer</button>
+                <input type="file" id="import-json-input" accept=".json" style="display:none;">
+                <button id="import-json-btn" class="btn btn-secondary">Import JSON</button>
+            </div>
+        </div>
+
+        <!-- Field Bosses: two filter rows, both populated dynamically by fieldBosses.js -->
+        <div class="boss-filters" id="boss-filters" aria-label="Field boss filters">
+          <div class="boss-filter-row" id="boss-region-row" role="group" aria-label="Region filters"></div>
+          <div class="boss-filter-row" id="boss-tier-row" role="group" aria-label="Tier filters and spawn alerts"></div>
+        </div>
+
+        <!-- Field Bosses grid: tier groups + cards (populated by fieldBosses.js) -->
+        <main class="bosses" id="bosses"></main>
+
+        <!-- Timers Container -->
+        <main class="timers-container" id="timers-container">
+            <!-- Timer cards will be dynamically added here -->
+        </main>
+
+        <!-- Add/Edit Timer Modal -->
+        <div class="modal" id="modal">
+            <div class="modal-content">
+                <div class="modal-title-row">
+                    <h2>Add New Timer</h2>
+                    <div class="modal-emblem" id="modal-emblem" aria-hidden="true"></div>
+                </div>
+                <form id="timer-form">
+                    <div class="form-group">
+                        <label for="timer-name">Timer Name:</label>
+                        <input type="text" id="timer-name" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="timer-category">Category:</label>
+                        <select id="timer-category">
+                            <option value="faction-war">Faction War</option>
+                            <option value="faction-dungeon">Faction Dungeon</option>
+                            <option value="lod-night">Land of Dead: Night (LoD: Night)</option>
+                            <option value="field-boss">Field Boss</option>
+                            <option value="custom">Custom</option>
+                        </select>
+                    </div>
+
+                    <!-- Weekly Schedule: shown when at least one day checkbox is checked -->
+                    <div id="weekly-section" class="schedule-section" style="display: none;">
+                        <div class="form-group">
+                            <label>Days of the Week:</label>
+                            <div class="checkbox-group">
+                                <label><input type="checkbox" class="day-toggle day-checkbox" data-day="1"> Mon</label>
+                                <label><input type="checkbox" class="day-toggle day-checkbox" data-day="2"> Tue</label>
+                                <label><input type="checkbox" class="day-toggle day-checkbox" data-day="3"> Wed</label>
+                                <label><input type="checkbox" class="day-toggle day-checkbox" data-day="4"> Thu</label>
+                                <label><input type="checkbox" class="day-toggle day-checkbox" data-day="5"> Fri</label>
+                                <label><input type="checkbox" class="day-toggle day-checkbox" data-day="6"> Sat</label>
+                                <label><input type="checkbox" class="day-toggle day-checkbox" data-day="0"> Sun</label>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label for="timer-weekly-time">Time:</label>
+                            <input type="time" id="timer-weekly-time" value="19:00">
+                        </div>
+                    </div>
+
+                    <!-- Countdown / Interval: shown when no day checkbox is checked -->
+                    <div id="countdown-section" class="schedule-section">
+                        <div class="form-group">
+                            <label>Starts In:</label>
+                            <div class="time-shortcut">
+                                <input type="number" id="starts-in-hours" placeholder="Hours" min="0">
+                                <input type="number" id="starts-in-minutes" placeholder="Minutes" min="0" max="59">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Repeat Every:</label>
+                            <div class="interval-input">
+                                <input type="number" id="respawn-value" min="1" value="24">
+                                <select id="respawn-unit">
+                                    <option value="hours" selected>Hours</option>
+                                    <option value="minutes">Minutes</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Warning checkboxes -->
+                    <div class="form-group">
+                        <label>Warning:</label>
+                        <div class="checkbox-group">
+                            <label><input type="checkbox" id="warning-15-min"> 15 min</label>
+                            <label><input type="checkbox" id="warning-5-min"> 5 min</label>
+                            <label><input type="checkbox" id="warning-at-spawn"> At Spawn</label>
+                        </div>
+                    </div>
+
+                    <!-- Custom Image -->
+                    <div class="form-group">
+                        <label for="custom-image">Custom Image:</label>
+                        <div class="image-picker-container">
+                            <button type="button" id="choose-image-btn" class="btn btn-secondary">Choose Image...</button>
+                            <span id="selected-image-text"></span>
+                            <button type="button" id="clear-image-btn" class="btn btn-secondary" style="display: none;">Clear</button>
+                        </div>
+                        <input type="hidden" id="custom-image">
+                    </div>
+
+                    <!-- Notes -->
+                    <div class="form-group">
+                        <label for="notes">Notes:</label>
+                        <textarea id="notes" rows="3"></textarea>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" id="cancel-btn" class="btn btn-secondary">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Save Timer</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sync Timer Modal (starts hidden) -->
+    <div class="modal" id="sync-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Sync Timer</h2>
+                <button class="modal-close" id="sync-modal-close" aria-label="Close">&times;</button>
+            </div>
+            <div class="form-group">
+                <label for="sync-time-input">Enter time (e.g. 24m 20s, 8h 26m, or 08:26:00)</label>
+                <input type="text" id="sync-time-input" class="form-control" placeholder="e.g. 24m 20s, 8h 26m, or 08:26:00">
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="sync-cancel-btn">Cancel</button>
+                <button type="button" class="btn btn-primary" id="sync-save-btn">Save Time</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="weeklySchedule.js"></script>
+    <script src="fieldBosses.js"></script>
+    <script src="renderer.js"></script>
+</body>
+</html>
