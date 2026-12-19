@@ -9,5 +9,6 @@
 - [x] Fixed startup render crash: defensive zoneParts() null handling in loadDungeonRuns/wallTimeToEpoch/scheduleOccurrences; try/catch around render() panels and tick()
 - [x] Windows .exe rebuilt (dist-v1.3.2/gem-alerts-setup.exe)
 - [x] Android .apk rebuilt (dist-v1.3.2/gem-alerts-1.3.2.apk)
-- [x] Changes committed, tagged v1.3.2, pushed to GitHub
-- [ ] v1.3.2 GitHub Release created with gem-alerts-setup.exe + gem-alerts-1.3.2.apk assets (blocked: no gh CLI / GH_TOKEN)
+- [x] Changes committed (bf84183), tagged v1.3.2, pushed to GitHub (main --force)
+- [x] v1.3.2 GitHub Release created: https://github.com/banhpi/gemalerts/releases/tag/v1.3.2
+- [x] Assets uploaded: gem-alerts-setup.exe (129MB) + gem-alerts-1.3.2.apk (5.9MB)
