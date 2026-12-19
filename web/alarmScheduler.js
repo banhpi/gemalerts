@@ -13,7 +13,7 @@
 
   // ---- Constants -----------------------------------------------------------
   var MIN_LEAD_MS = 10 * 1000;                     // >= 10 s out
-  var EARLY_BOSS_MS = 60 * 1000;                   // boss alerts fire 1 minute BEFORE the actual spawn
+  var ALERT_LEAD_KEY = 'gem-alert-lead-minutes';
   var MAX_HORIZON_MS = 48 * 3600 * 1000;           // <= 48 h
   var MAX_ALARMS = 45;                       // stay under Samsung One UI's ~50 per-app exact-alarm cap
   var MAX_ID = 2147483647;                          // < 2^31
@@ -97,6 +97,37 @@
     return bossMinutes(bossCache ? bossCache[String(id)] : null) >= 60;
   }
 
+  function alertLeadMs() {
+    var minutes = Number(localStorage.getItem(ALERT_LEAD_KEY));
+    if (!isFinite(minutes) || minutes < 1 || minutes > 60) minutes = 1;
+    return Math.floor(minutes) * 60 * 1000;
+  }
+
+  function fixedSlotOccurrences(boss, now, horizonMs) {
+    var cfg = boss && boss.clockSlots;
+    if (!cfg || !Array.isArray(cfg.times) || !cfg.times.length) return null;
+    var offsetHours = Number(cfg.utcOffsetHours);
+    if (!isFinite(offsetHours) || Math.abs(offsetHours) > 14) return null;
+    var offsetMs = offsetHours * 3600000;
+    var shifted = new Date(now + offsetMs);
+    var result = [];
+    for (var day = 0; day <= 2; day++) {
+      var date = new Date(Date.UTC(
+        shifted.getUTCFullYear(),
+        shifted.getUTCMonth(),
+        shifted.getUTCDate() + day
+      ));
+      for (var i = 0; i < cfg.times.length; i++) {
+        var match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(cfg.times[i]));
+        if (!match) continue;
+        var due = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(),
+          Number(match[1]), Number(match[2])) - offsetMs;
+        if (due > now && due < now + horizonMs) result.push(due);
+      }
+    }
+    return result.sort(function (a, b) { return a - b; });
+  }
+
   // ---- Projection -----------------------------------------------------------
   // Next local-time occurrence of hour:minute on one of the JS days (0=Sun..6=Sat),
   // strictly in the future (up to 7 days ahead).
@@ -108,6 +139,20 @@
       if (days.indexOf(d.getDay()) !== -1 && d.getTime() > now) return d.getTime();
     }
     return null;
+  }
+
+  function visibleSyncGroups() {
+    var hiddenList = readJSON('gem.dashboard.hiddenBosses', []);
+    var hidden = {};
+    if (Array.isArray(hiddenList)) {
+      for (var i = 0; i < hiddenList.length; i++) hidden[String(hiddenList[i])] = true;
+    }
+    var visible = {};
+    Object.keys(bossCache || {}).forEach(function (id) {
+      var boss = bossCache[id];
+      if (boss && boss.syncGroup != null && !hidden[id]) visible[String(boss.syncGroup)] = true;
+    });
+    return visible;
   }
 
   // ---- Desired alarm set ----------------------------------------------------
@@ -180,31 +225,45 @@
     var now = Date.now();
     var targets = readJSON('gem-field-boss-targets', {}) || {};
     var HORIZON_MS = 20 * 3600 * 1000;  // 20h projection window
+    var leadMs = alertLeadMs();
+    var visibleGroups = visibleSyncGroups();
 
     // 1) Project every enabled boss occurrence within the horizon and bucket
     //    by the 5s-rounded alert timestamp.  Bosses sharing a bucket form ONE
     //    wave notification — this collapses ~25 individual alarms into a
     //    handful of wave alarms, staying well under Samsung's ~50-alarm cap.
     var byBucket = {};
-    for (var key in targets) {
-      if (!Object.prototype.hasOwnProperty.call(targets, key)) continue;
+    for (var key in bossCache) {
+      if (!Object.prototype.hasOwnProperty.call(bossCache, key)) continue;
       if (!notifyEnabled(key)) continue;
       var b = bossCache[key];
+      if (b && b.syncGroup != null && !visibleGroups[String(b.syncGroup)]) continue;
       var minutes = bossMinutes(b);
       if (!(minutes > 0)) continue;
-      var periodMs = Math.round(minutes * 60 * 1000);
-      var due = Number(targets[key]) || now;
-      while (due <= now) due += periodMs;
-      var guard = 0;
-      while (due < now + HORIZON_MS && guard < 100) {
-        var atMs = due - EARLY_BOSS_MS;
+      var slotDue = fixedSlotOccurrences(b, now, HORIZON_MS);
+      var dueTimes = [];
+      if (slotDue) {
+        dueTimes = slotDue;
+      } else {
+        var target = Number(targets[key]);
+        if (!Number.isFinite(target)) continue;
+        var periodMs = Math.round(minutes * 60 * 1000);
+        var due = target;
+        while (due <= now) due += periodMs;
+        var guard = 0;
+        while (due < now + HORIZON_MS && guard < 100) {
+          dueTimes.push(due);
+          due += periodMs;
+          guard++;
+        }
+      }
+      for (var d = 0; d < dueTimes.length; d++) {
+        var atMs = dueTimes[d] - leadMs;
         if (atMs > now) {
           var bucketMs = Math.round(atMs / 5000) * 5000;
           if (!byBucket[bucketMs]) byBucket[bucketMs] = [];
           byBucket[bucketMs].push({ name: (b && b.name) || 'Field boss', icon: (b && b.icon) || '' });
         }
-        due += periodMs;
-        guard++;
       }
     }
 
@@ -215,16 +274,18 @@
     chosen.forEach(function (bucketMs) {
       var wave = byBucket[bucketMs].sort(function (a, b2) { return a.name.localeCompare(b2.name); });
       var title, body;
+      var leadMinutes = Math.round(leadMs / 60000);
+      var leadLabel = leadMinutes === 1 ? '1 minute' : leadMinutes + ' minutes';
       if (wave.length === 1) {
-        title = wave[0].name + ' spawning in 1 minute';
-        body = 'Get ready — the spawn is in about a minute';
+        title = wave[0].name + ' spawning in ' + leadLabel;
+        body = 'Get ready — the spawn is in about ' + leadLabel;
       } else {
         var shown = wave.slice(0, 3).map(function (w) { return w.name; }).join(', ');
         var extra = wave.length - 3;
-        title = wave[0].name + ' +' + (wave.length - 1) + ' more spawning in 1 minute';
+        title = wave[0].name + ' +' + (wave.length - 1) + ' more spawning in ' + leadLabel;
         body = extra > 0
-          ? shown + ' (+' + extra + ' more) are spawning in 1 minute'
-          : shown + ' are spawning in 1 minute';
+          ? shown + ' (+' + extra + ' more) are spawning in ' + leadLabel
+          : shown + ' are spawning in ' + leadLabel;
       }
       out.push({
         id: hashId('bwave:' + bucketMs),
@@ -236,6 +297,22 @@
       });
     });
     return out;
+  }
+
+  function desiredFromDashboard() {
+    if (!window.gemDashboard || typeof window.gemDashboard.getUpcomingScheduledAlerts !== 'function') return [];
+    return window.gemDashboard.getUpcomingScheduledAlerts(Date.now()).map(function (alert) {
+      return {
+        id: hashId('dashboard:' + alert.id + ':' + alert.eventAtMs),
+        kind: 'schedule',
+        refId: String(alert.id),
+        atMs: alert.atMs,
+        periodSec: 0,
+        title: alert.title,
+        body: 'Scheduled event is coming up.',
+        channel: pickChannel()
+      };
+    });
   }
   // ---- Channels -------------------------------------------------------------
   function ensureChannels() {
@@ -306,7 +383,7 @@
     syncing = (async function () {
       try {
         var now = Date.now();
-        var desired = desiredFromTimers().concat(desiredFromBosses());
+        var desired = desiredFromTimers().concat(desiredFromBosses(), desiredFromDashboard());
         desired.sort(function (a, b) { return a.atMs - b.atMs; }); // nearest first
         desired = desired.slice(0, MAX_ALARMS);                   // <= 45 cap
 

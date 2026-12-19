@@ -37,8 +37,7 @@ function setupEventListeners() {
         console.warn('Add timer button not found');
     }
 
-    // Import JSON button — pure browser/WebView APIs (file input + FileReader)
-    // so it behaves identically in the Windows .exe and the Android .apk.
+    // Import JSON is a Windows-only toolbar action; Android hides its controls.
     // The parse/validate/merge/re-render lives in fieldBosses.importBossesJson.
     const importJsonBtn = document.getElementById('import-json-btn');
     const importJsonInput = document.getElementById('import-json-input');
@@ -113,7 +112,7 @@ function setupEventListeners() {
         });
     }
     
-    // Start minimized checkbox
+    // Start minimized is a Windows tray setting; Android hides this control.
     const startMinimizedCheckbox = document.getElementById('start-minimized-checkbox');
     if (startMinimizedCheckbox) {
         startMinimizedCheckbox.addEventListener('change', async () => {

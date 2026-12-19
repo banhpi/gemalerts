@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, nativeImage, Menu, ipcMain, dialog, Notification } = require('electron');
+const { app, BrowserWindow, Tray, nativeImage, Menu, ipcMain, dialog, Notification, shell } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs').promises;
@@ -262,6 +262,16 @@ ipcMain.handle('save-data', (_, data) => saveData(data));
 ipcMain.handle('pick-image', pickImage);
 ipcMain.handle('show-notification', (_, title, body) => showNotification(title, body));
 ipcMain.handle('load-boss-data', loadBossData);
+ipcMain.handle('open-external', (_, url) => {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') return false;
+    return shell.openExternal(parsed.toString());
+  } catch (error) {
+    console.error('Refused to open invalid external URL:', error);
+    return false;
+  }
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

@@ -1,11 +1,11 @@
 // build-web.js — Copy the pure-web app files into www/ so Capacitor can
 // bundle them for Android. The Electron .exe build is never touched: it loads
-// the ROOT index.html / renderer.js, never www/.
+// the ROOT index.html / dashboard.js, never www/.
 //
 // Run:  node build-web.js        (or: npm run build:web)
 //
 // What it does:
-//   1. Copies the web-facing source files + boss_icons/ into www/.
+//   1. Copies the dashboard source files + boss_icons/ into www/.
 //   2. Copies web/shim.js -> www/shim.js  (the Android bridge).
 //   3. Rewrites www/index.html (from the clean root index.html) so it loads
 //      shim.js before the app scripts — idempotently, and without ever
@@ -24,9 +24,9 @@ const OUT = path.join(ROOT, 'www');
 // shipped in the apk.
 const FILES = [
   'styles.css',
-  'renderer.js',
+  'dashboard.js',
+  'updateChecker.js',
   'fieldBosses.js',
-  'weeklySchedule.js',
   'gem_boss_timers.json',
   'tray-icon.png',
   'banner.png',

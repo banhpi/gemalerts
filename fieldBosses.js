@@ -9,15 +9,43 @@
 
     // ----- Constants -----
     const STORAGE_KEY = 'gem-field-boss-targets';
+    const GROUP_B_MIGRATION_KEY = 'gem-field-boss-group-b-migration-v1';
     const MINUTE_MS = 60 * 1000;
-    const EARLY_ALERT_MS = MINUTE_MS; // spawn alerts fire 1 minute BEFORE the spawn
+    const GROUP_B_PERIOD_MS = 600 * MINUTE_MS;
+    // Group B (10h) fixed base anchor: 9:00 PM ET on 2026-12-19
+    // (2026-12-19T21:00:00-05:00 == 2026-12-20T02:00:00Z). Explicit ISO offset
+    // so the anchor never shifts by 5 hours regardless of host timezone/DST.
+    const GROUP_B_ANCHOR_MS = Date.parse('2026-12-19T21:00:00-05:00');
+    const APP_VERSION = '1.3.2';
+    const ALERT_LEAD_KEY = 'gem-alert-lead-minutes';
+    const DEFAULT_ALERT_LEAD_MINUTES = 1;
+    let earlyAlertMinutes = loadAlertLeadTime();
+    let EARLY_ALERT_MS = earlyAlertMinutes * MINUTE_MS;
     const ALERTED_KEY = 'gem-field-boss-alerted';
+
+    function loadAlertLeadTime() {
+        const saved = Number(localStorage.getItem(ALERT_LEAD_KEY));
+        return Number.isInteger(saved) && saved >= 1 && saved <= 60
+            ? saved
+            : DEFAULT_ALERT_LEAD_MINUTES;
+    }
+
+    function setAlertLeadTime(minutes) {
+        const value = Number(minutes);
+        if (!Number.isInteger(value) || value < 1 || value > 60) return earlyAlertMinutes;
+        earlyAlertMinutes = value;
+        EARLY_ALERT_MS = value * MINUTE_MS;
+        try { localStorage.setItem(ALERT_LEAD_KEY, String(value)); }
+        catch (e) { console.error('setAlertLeadTime failed:', e); }
+        if (window.__gemResyncAlarms) window.__gemResyncAlarms();
+        return earlyAlertMinutes;
+    }
 
     // ----- State -----
     let bosses = [];
     let currentSyncBossId = null;
     let listenersBound = false;
-    let booted = false;
+    let bootPromise = null;
     let epochAnchor = null;   // ms epoch used to derive each tier's default respawn phase
     let tickHandle = null;    // single 1s interval driving the live countdowns
     let defaultBosses = [];   // built-in bosses loaded from JSON/IPC
@@ -72,6 +100,7 @@
         const m = Number(mins);
         if (!isFinite(m) || m <= 0) return 'Unknown';
         if (m < 60) return `${m} min`;
+        if (m === 660) return '11/13 hour';
         if (m % 60 === 0) return `${m / 60} hr`;
         return `${Math.floor(m / 60)}h ${m % 60}m`;
     }
@@ -131,6 +160,11 @@
         if (v != null) return !!v;
         return defaultNotifyOn(boss);
     }
+    function isBossAlertEligible(boss) {
+        const dashboard = window.gemDashboard;
+        return !dashboard || typeof dashboard.isBossAlertEligible !== 'function'
+            || dashboard.isBossAlertEligible(boss.id);
+    }
     function toggleBossNotify(bossId) {
         const boss = bosses.find(b => sameId(b.id, bossId));
         if (!boss) return;
@@ -141,6 +175,17 @@
         refreshNotifyUI();
         // Re-sync Android background alarms with the new preference (no-op on Electron).
         if (window.__gemResyncAlarms) { window.__gemResyncAlarms(); }
+    }
+    function setBossNotify(bossId, enabled) {
+        const boss = bosses.find(b => sameId(b.id, bossId));
+        if (!boss) return false;
+        const prefs = loadNotifyPrefs();
+        if (!prefs.bosses) prefs.bosses = {};
+        prefs.bosses[String(boss.id)] = !!enabled;
+        saveNotifyPrefs(prefs);
+        refreshNotifyUI();
+        if (window.__gemResyncAlarms) window.__gemResyncAlarms();
+        return true;
     }
     // 'on' when every boss in the tier is enabled, 'off' when none are, else 'mixed'.
     function tierState(minutes) {
@@ -175,7 +220,9 @@
             btn.title = on ? 'Alerts ON — click to mute' : 'Alerts OFF — click to unmute';
             btn.textContent = on ? '\u{1F514}' : '\u{1F515}';
         });
-        document.querySelectorAll('.tier-pill').forEach(pill => {
+        // Scope to the tier row: the "Guild Order" button reuses .tier-pill
+        // styling and must not be rewritten by the alert-state refresh.
+        document.querySelectorAll('#boss-tier-row .tier-pill').forEach(pill => {
             const state = tierState(pill.getAttribute('data-tier-minutes'));
             const icon = state === 'off' ? '\u{1F515}' : '\u{1F514}';
             pill.classList.toggle('tier-pill--on', state === 'on');
@@ -190,17 +237,119 @@
     // so all id comparisons go through String() to avoid number/string mismatch.
     function sameId(a, b) { return String(a) === String(b); }
 
+    // ----- v1.1.1: fixed daily clock slots (Group C) -----
+    // Group C (Pond Monkey, Muertos Chief, Mighty Victor, Hollow Knight Footman) does NOT roll on a 660m
+    // period. The server spawns them at two fixed daily clock times — 07:00 AM
+    // and 06:00 PM EST — so the gap naturally alternates 11h / 13h. Instead of
+    // adding a flat interval, we always target the NEXT UPCOMING fixed slot,
+    // which guarantees zero drift (fixed UTC-5 offset as specified, so DST /
+    // timezone math can never accumulate error).
+    // Boss config shape: clockSlots: { times: ["07:00","18:00"], utcOffsetHours: -5 }
+    function fixedSlotConfig(boss) {
+        const cfg = boss && boss.clockSlots;
+        if (!cfg || !Array.isArray(cfg.times) || !cfg.times.length) return null;
+        const off = Number(cfg.utcOffsetHours);
+        if (!Number.isFinite(off) || Math.abs(off) > 14) return null;
+        return cfg;
+    }
+    function parseSlotMinutes(t) {
+        const m = String(t).match(/^(\d{1,2}):([0-5]?\d)$/);
+        if (!m) return null;
+        const hh = Number(m[1]); const mm = Number(m[2]);
+        if (hh > 23) return null;
+        return hh * 60 + mm;
+    }
+    // Next upcoming fixed slot strictly after `now` (ms epoch), or null.
+    function nextFixedSlotMs(boss, now) {
+        const cfg = fixedSlotConfig(boss);
+        if (!cfg) return null;
+        const DAY = 24 * 3600000;
+        const off = Number(cfg.utcOffsetHours) * 3600000;
+        const wallNow = now + off;
+        const dayStart = Math.floor(wallNow / DAY) * DAY;
+        const minutes = cfg.times.map(parseSlotMinutes).filter(n => n != null);
+        if (!minutes.length) return null;
+        for (let d = 0; d < 2; d++) {
+            for (const mnt of minutes) {
+                const candidate = dayStart + d * DAY + mnt * 60000 - off;
+                if (candidate > now) return candidate;
+            }
+        }
+        return null;
+    }
+    // True if `target` is exactly one of the boss's fixed daily slots.
+    function isOnFixedSlotMs(boss, target) {
+        const cfg = fixedSlotConfig(boss);
+        if (!cfg || !Number.isFinite(target)) return false;
+        const DAY = 24 * 3600000;
+        const off = Number(cfg.utcOffsetHours) * 3600000;
+        const wall = target + off;
+        const tod = wall - Math.floor(wall / DAY) * DAY; // ms-of-day
+        return cfg.times.some(t => { const mnt = parseSlotMinutes(t); return mnt != null && mnt * 60000 === tod; });
+    }
+    // Most recent fixed daily slot at or before `now` (mirrors nextFixedSlotMs,
+    // looking backward). Used to detect whether a Group C boss spawned within its
+    // active window.
+    function previousFixedSlotMs(boss, now) {
+        const cfg = fixedSlotConfig(boss);
+        if (!cfg) return null;
+        const DAY = 24 * 3600000;
+        const off = Number(cfg.utcOffsetHours) * 3600000;
+        const wallNow = now + off;
+        const dayStart = Math.floor(wallNow / DAY) * DAY;
+        const minutes = cfg.times.map(parseSlotMinutes).filter(n => n != null);
+        if (!minutes.length) return null;
+        let best = null;
+        for (let d = -2; d <= 1; d++) {
+            for (const mnt of minutes) {
+                const candidate = dayStart + d * DAY + mnt * 60000 - off;
+                if (candidate <= now && (best == null || candidate > best)) best = candidate;
+            }
+        }
+        return best;
+    }
+    function nearestFixedSlotMs(boss, target) {
+        const cfg = fixedSlotConfig(boss);
+        if (!cfg || !Number.isFinite(target)) return null;
+        const DAY = 24 * 3600000;
+        const off = Number(cfg.utcOffsetHours) * 3600000;
+        const dayStart = Math.floor((target + off) / DAY) * DAY;
+        const minutes = cfg.times.map(parseSlotMinutes).filter(n => n != null);
+        let nearest = null;
+        minutes.forEach(mnt => {
+            for (let d = -1; d <= 1; d++) {
+                const candidate = dayStart + d * DAY + mnt * 60000 - off;
+                if (nearest == null || Math.abs(candidate - target) < Math.abs(nearest - target)
+                    || (Math.abs(candidate - target) === Math.abs(nearest - target) && candidate > nearest)) {
+                    nearest = candidate;
+                }
+            }
+        });
+        return nearest;
+    }
+
     // Proper default for a boss: the next cycle boundary (phase-aligned to the
-    // shared epoch anchor) that lies in the future. Falls back to now + period
-    // when no anchor is available.
+    // boss's per-boss `anchor` ISO timestamp, falling back to the shared epoch
+    // anchor) that lies in the future. Bosses without any anchor get now + period.
     function defaultTargetTime(boss, now) {
+        // Fixed daily clock slots win over anchor/period math (Group C):
+        // always the next upcoming 07:00 / 18:00 EST slot, never now + 11h.
+        const slot = nextFixedSlotMs(boss, now);
+        if (slot != null) return slot;
         const period = tierMs(boss);
         if (!period) return null;
-        if (epochAnchor == null) return now + period;
-        let cycles = Math.floor((now - epochAnchor) / period);
-        let next = epochAnchor + cycles * period;
-        if (next <= now) next += period;
-        return next;
+        const bossAnchor = (boss && boss.anchor) ? Date.parse(boss.anchor) : NaN;
+        // Group B uses its own fixed base anchor (explicit ET offset) so the
+        // 10-hour grid never shifts by 5 hours. Group A falls back to the shared
+        // epoch anchor; Group C uses its per-boss anchor / fixed clock slots.
+        const anchorMs = Number.isFinite(bossAnchor) ? bossAnchor
+            : (boss && String(boss.syncGroup) === 'B' && Number.isFinite(GROUP_B_ANCHOR_MS)
+                ? GROUP_B_ANCHOR_MS
+                : (epochAnchor != null ? epochAnchor : NaN));
+        if (!Number.isFinite(anchorMs)) return now + period;
+        let cycles = Math.floor((now - anchorMs) / period);
+        if (cycles < -1) cycles = -1; // clock before the anchor -> spawn at the anchor
+        return anchorMs + (cycles + 1) * period;
     }
 
     // Fill in any boss that has no stored target with its default.
@@ -214,6 +363,142 @@
             }
         });
         if (changed) saveTargets(targets);
+    }
+
+    // ----- One-time Group B phase migration ----------------------------------
+    // Existing Group B targets are intentionally authoritative during normal
+    // operation because Reset and Sync Timer may create non-canonical targets.
+    // This migration repairs only legacy persisted targets, once per install.
+    function isCanonicalGroupBTarget(target, anchorMs) {
+        return typeof target === 'number'
+            && Number.isFinite(target)
+            && Number.isFinite(anchorMs)
+            && target >= anchorMs
+            && ((target - anchorMs) % GROUP_B_PERIOD_MS === 0);
+    }
+
+    function nextCanonicalGroupBTarget(now, anchorMs) {
+        const cycles = Math.floor((now - anchorMs) / GROUP_B_PERIOD_MS);
+        return anchorMs + ((cycles + 1) * GROUP_B_PERIOD_MS);
+    }
+
+    // Read-only cross-installation diagnostics. This intentionally reads the
+    // existing stores without normalizing, migrating, rolling, or writing them.
+    // `options.nowMs`, `locale`, and `timeZone` make support captures
+    // reproducible and keep presentation concerns out of timer arithmetic.
+    function formatDiagnosticTime(value, locale, timeZone) {
+        if (!Number.isFinite(value)) return null;
+        try {
+            return new Intl.DateTimeFormat(locale, {
+                dateStyle: 'medium', timeStyle: 'medium', timeZone
+            }).format(new Date(value));
+        } catch (_) { return new Date(value).toISOString(); }
+    }
+
+    function normalizeGroupBPhaseDifference(diffMs) {
+        if (!Number.isFinite(diffMs)) return null;
+        return ((diffMs % GROUP_B_PERIOD_MS) + GROUP_B_PERIOD_MS) % GROUP_B_PERIOD_MS;
+    }
+
+    function getGroupBDiagnostics(options) {
+        const opts = options || {};
+        const now = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+        const locale = String(opts.locale || (typeof navigator !== 'undefined' && navigator.language) || 'en-US');
+        let timeZone = opts.timeZone;
+        if (!timeZone) {
+            try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (_) { /* fallback below */ }
+        }
+        timeZone = timeZone || 'UTC';
+        const targets = loadTargets();
+        const marker = localStorage.getItem(GROUP_B_MIGRATION_KEY);
+        const canonical = Number.isFinite(GROUP_B_ANCHOR_MS)
+            ? nextCanonicalGroupBTarget(now, GROUP_B_ANCHOR_MS) : null;
+        const groupBBosses = defaultBosses.filter(b => String(b.syncGroup) === 'B');
+        const entries = groupBBosses.map(boss => {
+            const stored = targets[boss.id];
+            const storedMs = typeof stored === 'number' && Number.isFinite(stored) ? stored : null;
+            const differenceMs = storedMs != null && canonical != null ? storedMs - canonical : null;
+            return {
+                bossId: String(boss.id),
+                bossName: String(boss.name || ''),
+                storedTargetMs: storedMs,
+                storedTargetUtc: storedMs == null ? null : new Date(storedMs).toISOString(),
+                storedTargetLocal: formatDiagnosticTime(storedMs, locale, timeZone),
+                remainingMs: storedMs == null ? null : storedMs - now,
+                differenceFromCanonicalMs: differenceMs,
+                differenceFromCanonicalMinutes: differenceMs == null ? null : differenceMs / MINUTE_MS,
+                normalizedPhaseDifferenceMinutes: differenceMs == null
+                    ? null : normalizeGroupBPhaseDifference(differenceMs) / MINUTE_MS,
+                targetIsCanonical: storedMs != null && canonical != null
+                    && isCanonicalGroupBTarget(storedMs, GROUP_B_ANCHOR_MS)
+            };
+        });
+        const distinctStoredTargets = [...new Set(entries.map(e => e.storedTargetMs).filter(v => v != null))];
+        return {
+            applicationVersion: String((window.gemApi && window.gemApi.appVersion) || APP_VERSION),
+            timerCode: {
+                groupBMigrationIncluded: typeof migrateGroupBTargets === 'function',
+                migrationKey: GROUP_B_MIGRATION_KEY,
+                groupBPeriodMinutes: GROUP_B_PERIOD_MS / MINUTE_MS
+            },
+            capturedAtUtc: new Date(now).toISOString(),
+            currentUtcTimestamp: new Date(now).toISOString(),
+            detectedTimezone: timeZone,
+            detectedLocale: locale,
+            epochAnchorMs: Number.isFinite(epochAnchor) ? epochAnchor : null,
+            epochAnchorUtc: Number.isFinite(epochAnchor) ? new Date(epochAnchor).toISOString() : null,
+            canonicalTargetMs: canonical,
+            canonicalTargetUtc: canonical == null ? null : new Date(canonical).toISOString(),
+            canonicalTargetLocal: formatDiagnosticTime(canonical, locale, timeZone),
+            storedTargetCount: entries.length,
+            distinctStoredTargetCount: distinctStoredTargets.length,
+            storedGroupBTargetMs: distinctStoredTargets.length === 1 ? distinctStoredTargets[0] : null,
+            migrationCompletionMarker: marker,
+            migrationCompleted: marker === '1',
+            overrideState: {
+                resetOrSyncMetadataAvailable: false,
+                note: 'Reset/Sync writes are represented by the stored target; this build does not persist actor metadata.'
+            },
+            groupBTargets: entries
+        };
+    }
+
+    function formatGroupBDiagnostics(report) {
+        return JSON.stringify(report || getGroupBDiagnostics(), null, 2);
+    }
+
+    function migrateGroupBTargets(now) {
+        if (localStorage.getItem(GROUP_B_MIGRATION_KEY) === '1') return false;
+        if (!Number.isFinite(GROUP_B_ANCHOR_MS)) return false;
+
+        const targets = loadTargets();
+        let changed = false;
+        const groupBBosses = defaultBosses.filter(b => String(b.syncGroup) === 'B');
+        groupBBosses.forEach(boss => {
+            const oldTarget = targets[boss.id];
+            if (oldTarget == null) return; // preserve missing-target behavior
+
+            let reason = null;
+            if (typeof oldTarget !== 'number') reason = 'non-numeric target';
+            else if (!Number.isFinite(oldTarget)) reason = 'malformed target';
+            else if (oldTarget < GROUP_B_ANCHOR_MS) reason = 'target before anchor';
+            else if (!isCanonicalGroupBTarget(oldTarget, GROUP_B_ANCHOR_MS)) reason = 'off canonical 600-minute boundary';
+            if (!reason) return;
+
+            const newTarget = nextCanonicalGroupBTarget(now, GROUP_B_ANCHOR_MS);
+            targets[boss.id] = newTarget;
+            changed = true;
+            console.info('[Group B migration] repaired target', {
+                bossId: boss.id,
+                oldTarget,
+                newTarget,
+                reason
+            });
+        });
+
+        if (changed) saveTargets(targets);
+        localStorage.setItem(GROUP_B_MIGRATION_KEY, '1');
+        return changed;
     }
 
     // ----- Duration parsing (HH:MM:SS, "18h 20m 4s", "4h 40m", "30m") -----
@@ -239,7 +524,7 @@
     // Sync groups are the in-game truth: bosses in the same group (syncGroup A/B/C)
     // share one spawn wave and cascade together — even if their tiers differ — and
     // groups never affect each other. Tier rules still apply WITHIN a group:
-    //  1. Same tier (respawnMaxMinutes === synced tier): set to now + remainingMs.
+    //  1. Same tier (respawnMaxMinutes === synced tier): share the snapped target.
     //  2. Faster tiers (respawnMaxMinutes < synced tier): phase-align to the wave
     //     using the cycle remainder — now + (remainingMs % period) — so they land
     //     on their own cycle rather than copying the raw remaining time.
@@ -249,10 +534,11 @@
     // clobbering group-C (13h) timers and vice versa.
     // Ids are compared as strings because inline handlers pass string ids against
     // numeric data ids.
-    function applySyncCascade(targetId, remainingMs) {
+    function applySyncCascade(targetId, targetTime) {
         const targetBoss = bosses.find(b => sameId(b.id, targetId));
-        // Validate BEFORE touching any state: never write NaN or non-positive times.
-        if (!targetBoss || !Number.isFinite(remainingMs) || remainingMs <= 0) return;
+        const now = Date.now();
+        // Validate BEFORE touching any state: never write NaN or past times.
+        if (!targetBoss || !Number.isFinite(targetTime) || targetTime <= now) return;
         const bossMinutes = respawnMinutes(targetBoss);
         if (!bossMinutes) return;
         const group = targetBoss.syncGroup != null ? String(targetBoss.syncGroup) : null;
@@ -261,20 +547,20 @@
             return group === otherGroup;
         });
         const targets = loadTargets();
-        const now = Date.now();
+        const remainingMs = targetTime - now;
         candidates.forEach(b => {
             const otherMinutes = respawnMinutes(b);
             if (!otherMinutes) return;
             if (otherMinutes > bossMinutes) return; // slower tier -> untouched
-            let targetTime;
+            let candidateTargetTime;
             if (otherMinutes === bossMinutes) {
-                targetTime = now + remainingMs; // same tier shares the exact spawn time
+                candidateTargetTime = nearestFixedSlotMs(b, targetTime) ?? targetTime;
             } else {
                 const periodMs = otherMinutes * 60000;
-                targetTime = now + (remainingMs % periodMs); // phase-align to this tier's cycle
+                candidateTargetTime = now + (remainingMs % periodMs); // phase-align to this tier's cycle
             }
-            if (!Number.isFinite(targetTime) || targetTime <= now) return; // never write NaN / past time
-            targets[b.id] = targetTime;
+            if (!Number.isFinite(candidateTargetTime) || candidateTargetTime <= now) return; // never write NaN / past time
+            targets[b.id] = candidateTargetTime;
         });
         saveTargets(targets);
     }
@@ -284,6 +570,18 @@
         const targets = loadTargets();
         let changed = false;
         bosses.forEach(b => {
+            const slot = nextFixedSlotMs(b, now);
+            if (slot != null) {
+                // Fixed daily clock (Group C): an expired target rolls to the
+                // next slot, and a STALE off-grid target (left over from the old
+                // rolling 660m scheme) snaps back to the slot grid too — this
+                // kills the 11h/13h drift permanently.
+                if (targets[b.id] == null) return;
+                if (targets[b.id] <= now || !isOnFixedSlotMs(b, targets[b.id])) {
+                    targets[b.id] = slot; changed = true;
+                }
+                return;
+            }
             const period = tierMs(b);
             if (!period || targets[b.id] == null) return;
             while (targets[b.id] <= now) { targets[b.id] += period; changed = true; }
@@ -310,6 +608,19 @@
         const input = document.getElementById('sync-time-input');
         if (input) input.value = '';
     }
+    // Game waves fire on a 30-minute boundary: round the target timestamp, not
+    // the entered duration, so the result remains aligned to the wall clock.
+    const WAVE30_MS = 30 * MINUTE_MS;
+    function roundToWave30Min(targetMs) {
+        if (!Number.isFinite(targetMs)) return null;
+        return Math.round(targetMs / WAVE30_MS) * WAVE30_MS;
+    }
+    function snapSyncTargetTime(boss, nowMs, remainingMs) {
+        if (!Number.isFinite(nowMs) || !Number.isFinite(remainingMs) || remainingMs <= 0) return null;
+        const target = nowMs + remainingMs;
+        const snapped = nearestFixedSlotMs(boss, target) ?? roundToWave30Min(target);
+        return Number.isFinite(snapped) && snapped > nowMs ? snapped : null;
+    }
     function saveSyncTime() {
         if (!currentSyncBossId) return;
         const input = document.getElementById('sync-time-input');
@@ -319,8 +630,15 @@
             alert('Please enter a valid time (e.g. 24m 20s, 8h 26m, or 08:26:00).');
             return;
         }
-        // Pass remaining ms: same tier gets it exactly, faster tiers are phase-aligned
-        applySyncCascade(currentSyncBossId, totalMs);
+        const now = Date.now();
+        const boss = bosses.find(b => sameId(b.id, currentSyncBossId));
+        const snapped = boss && snapSyncTargetTime(boss, now, totalMs);
+        if (snapped == null) {
+            alert('Please enter a valid time (e.g. 24m 20s, 8h 26m, or 08:26:00).');
+            return;
+        }
+        // Pass the absolute snapped time so cascade never rounds a duration.
+        applySyncCascade(currentSyncBossId, snapped);
         closeSyncModal();
         renderBosses(loadTargets(), Date.now());
         if (window.__gemResyncAlarms) window.__gemResyncAlarms();
@@ -349,7 +667,7 @@
         const file = String(boss.icon).trim().split(/[\\/]/).pop();
         return file ? `boss_icons/${encodeURIComponent(file)}` : '';
     }
-    function bossCardHTML(boss, targetTime, now) {
+    function bossCardHTML(boss, targetTime, now, waveRank) {
         let timerHTML;
         if (targetTime) {
             const remaining = targetTime - now;
@@ -376,6 +694,7 @@
         <div class="boss-card" data-boss-id="${escapeHtml(boss.id)}" data-region="${escapeHtml(boss.region)}" data-respawn-minutes="${respawnMinutes(boss)}" data-tier-bucket="${bossBucketMinutes(boss)}">
             <div class="boss-portrait-wrapper">
                 ${src ? `<img class="boss-portrait" src="${src}" alt="${name}" onerror="this.style.display='none';">` : ''}
+                ${waveRank ? `<span class="boss-order-badge" aria-label="Master priority #${waveRank}">#${waveRank}</span>` : ''}
             </div>
             <div class="boss-details">
                 <h3 class="boss-name">${name}</h3>
@@ -401,6 +720,11 @@
         targets = targets || loadTargets();
 
         const buckets = tierBuckets();
+        const savedOrder = loadOrder();
+        const priorityRanks = new Map(bosses.map(b => {
+            const rank = Number(savedOrder[String(b.id)]);
+            return [String(b.id), Number.isFinite(rank) && rank > 0 ? rank : null];
+        }));
 
         // Row 1: Region filter tabs.
         // Region and tier STACK (each is an independent filter; selecting one
@@ -459,12 +783,13 @@
                         <span class="boss-tier-swatch"></span>
                         ${tierLabel(bucketMin)} &middot; ${group.length} ${group.length === 1 ? 'boss' : 'bosses'}
                     </div>
-                    <div class="boss-grid">${group.map(b => bossCardHTML(b, targets[b.id], now)).join('')}</div>
+                    <div class="boss-grid">${group.map(b => bossCardHTML(b, targets[b.id], now, priorityRanks.get(String(b.id)))).join('')}</div>
                 </section>`;
         });
 
         container.innerHTML = html || '<div class="empty-state"><p>No field bosses found.</p></div>';
         refreshNotifyUI(); // sync bell buttons + tier pills against saved prefs
+        renderOrderModal();
         tick();
     }
 
@@ -504,14 +829,31 @@
         let targetsChanged = false;
         let alertedChanged = false;
         bosses.forEach(b => {
+            if (targets[b.id] == null) return;
+            const slot = nextFixedSlotMs(b, now);
+            if (slot != null) {
+                // Fixed daily clock (Group C): expired -> next fixed slot
+                // (11h / 13h legs), never +660m.
+                if (targets[b.id] <= now) {
+                    targets[b.id] = slot; targetsChanged = true;
+                    if (alerted[b.id] != null) { delete alerted[b.id]; alertedChanged = true; }
+                } else if (targets[b.id] - now <= EARLY_ALERT_MS && alerted[b.id] !== targets[b.id]
+                    && isNotifyEnabled(b) && isBossAlertEligible(b)) {
+                    earlyAlerts.push(b);
+                    alerted[b.id] = targets[b.id];
+                    alertedChanged = true;
+                }
+                return;
+            }
             const period = tierMs(b);
-            if (!period || targets[b.id] == null) return;
+            if (!period) return;
             if (targets[b.id] <= now) {
                 // Spawn time passed: roll to the next cycle. The alert already
                 // fired 1 minute earlier, so no notification here.
                 while (targets[b.id] <= now) { targets[b.id] += period; targetsChanged = true; }
                 if (alerted[b.id] != null) { delete alerted[b.id]; alertedChanged = true; }
-            } else if (targets[b.id] - now <= EARLY_ALERT_MS && alerted[b.id] !== targets[b.id]) {
+            } else if (targets[b.id] - now <= EARLY_ALERT_MS && alerted[b.id] !== targets[b.id]
+                && isNotifyEnabled(b) && isBossAlertEligible(b)) {
                 // Inside the last minute before the spawn: record the target so
                 // the alert fires only once while the countdown finishes to 00:00.
                 earlyAlerts.push(b);
@@ -522,11 +864,9 @@
         if (targetsChanged) saveTargets(targets);
         if (alertedChanged) saveAlerted(alerted);
         if (earlyAlerts.length) {
-            // Respect notification prefs: timers ALWAYS roll forward and keep
-            // ticking visually, but toast + chime + desktop notification only
-            // fire for bosses whose bell toggle is enabled. Bosses coming up in
-            // the same tier window are batched into ONE grouped alert.
-            announceSpawnsBatched(earlyAlerts.filter(isNotifyEnabled));
+            // Hidden-only groups and muted bosses remain on their timer grid but
+            // do not produce audio or notifications.
+            announceSpawnsBatched(earlyAlerts);
         }
         // Refresh the DOM from the authoritative target store.
         document.querySelectorAll('#bosses .boss-card').forEach(card => {
@@ -545,6 +885,7 @@
                 el.textContent = `${pad(Math.floor(totalSeconds / 3600))}:${pad(Math.floor((totalSeconds % 3600) / 60))}:${pad(totalSeconds % 60)}`;
             }
         });
+        updateBossOrderBadges();
     }
 
     // ----- Spawn alert pipeline: audio chime + in-app toast + desktop notification -----
@@ -574,12 +915,13 @@
 
             // Fires 1 minute BEFORE the actual spawn: a heads-up, not an
             // announcement.
+            const leadLabel = earlyAlertMinutes === 1 ? '1 minute' : `${earlyAlertMinutes} minutes`;
             const title = isGroup
-                ? `${names[0]} +${names.length - 1} more spawning in 1 minute`
-                : `${names[0]} spawning in 1 minute`;
+                ? `${names[0]} +${names.length - 1} more spawning in ${leadLabel}`
+                : `${names[0]} spawning in ${leadLabel}`;
             const body = isGroup
-                ? `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` (+${names.length - 3} more)` : ''} are spawning in 1 minute`
-                : 'Get ready — the spawn is in about a minute';
+                ? `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` (+${names.length - 3} more)` : ''} are spawning in ${leadLabel}`
+                : `Get ready — the spawn is in about ${leadLabel}`;
 
             showToast(title, body);
             sendWindowsNotification(title, body);
@@ -664,6 +1006,7 @@
         if (!isChimePreset(preset)) return false;
         chimePrefs.preset = preset;
         saveChimePrefs();
+        if (window.__gemResyncAlarms) window.__gemResyncAlarms();
         return true;
     }
     function setChimeVolume(volume) {
@@ -671,6 +1014,7 @@
         if (!isFinite(v)) return chimePrefs.volume;
         chimePrefs.volume = Math.max(0, Math.min(100, v));
         saveChimePrefs();
+        if (window.__gemResyncAlarms) window.__gemResyncAlarms();
         return chimePrefs.volume;
     }
     function getChimePrefs() {
@@ -754,6 +1098,17 @@
         const now = Date.now();
         const boss = bosses.find(b => sameId(b.id, bossId));
         if (!boss) return;
+        // Fixed daily clock (Group C): "Reset" re-aligns to the next fixed
+        // 07:00 / 18:00 EST slot instead of now + 11h.
+        const slot = nextFixedSlotMs(boss, now);
+        if (slot != null) {
+            const targets = loadTargets();
+            targets[boss.id] = slot;
+            saveTargets(targets);
+            renderBosses(targets, now);
+            if (window.__gemResyncAlarms) window.__gemResyncAlarms();
+            return;
+        }
         const period = respawnMinutes(boss) * MINUTE_MS;
         if (!period) return;
         const targets = loadTargets();
@@ -779,13 +1134,14 @@
             if (!raw) return [];
             const parsed = JSON.parse(raw);
             const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.bosses) ? parsed.bosses : []);
-            // 720-min (12 hr) bosses were re-baselined to 780 min (13 hr). Bump any saved
-            // custom boss still on the old value (idempotent) and persist the one-shot fix.
+            // 2026-12-06: the 12h tier (720 min) and 13h tier (780 min) were both
+            // re-baselined to 11h (660 min). Bump any saved custom boss still on an
+            // old value (idempotent) and persist the one-shot fix.
             let changed = false;
             const migrated = list.filter(isValidBoss).map(b => {
-                if (b && Number(b.respawnMaxMinutes) === 720) {
+                if (b && (Number(b.respawnMaxMinutes) === 720 || Number(b.respawnMaxMinutes) === 780)) {
                     changed = true;
-                    return Object.assign({}, b, { respawnMinMinutes: 780, respawnMaxMinutes: 780, respawnMinHours: 13, respawnMaxHours: 13, windowLabel: '13h' });
+                    return Object.assign({}, b, { respawnMinMinutes: 660, respawnMaxMinutes: 660, respawnMinHours: 11, respawnMaxHours: 11, windowLabel: '11/13 hour' });
                 }
                 return b;
             });
@@ -857,6 +1213,222 @@
         return { imported: byId.size, customTotal: mergedStore.length, newIds: newIds };
     }
 
+    // ===== Guild Order picker (v1.1.0) =====
+    // Tap a boss portrait to assign it the next order number (1, 2, 3, ...);
+    // tap a numbered portrait to clear it. Numbers persist per device under
+    // gem_boss_order as { "<bossId>": <n> }. "Copy Wave Order" renders the
+    // numbered bosses that spawn within the next 30 minutes (plus unnumbered
+    // in-window bosses after them) as plain text for the guild chat.
+    const ORDER_KEY = 'gem_boss_order';
+    function loadOrder() {
+        try { const r = localStorage.getItem(ORDER_KEY); return r ? JSON.parse(r) : {}; }
+        catch (e) { console.error('loadOrder failed:', e); return {}; }
+    }
+    function saveOrder(o) {
+        try { localStorage.setItem(ORDER_KEY, JSON.stringify(o)); }
+        catch (e) { console.error('saveOrder failed:', e); }
+    }
+    function toggleOrderNumber(bossId) {
+        const order = loadOrder();
+        const key = String(bossId);
+        if (order[key] != null) {
+            delete order[key];
+            const remaining = Object.entries(order)
+                .filter(([, rank]) => Number.isFinite(Number(rank)) && Number(rank) > 0)
+                .sort((a, b) => Number(a[1]) - Number(b[1]));
+            Object.keys(order).forEach(id => { delete order[id]; });
+            remaining.forEach(([id], index) => { order[id] = index + 1; });
+        }
+        else {
+            const max = Math.max(0, ...Object.values(order).map(Number).filter(Number.isFinite));
+            order[key] = max + 1;
+        }
+        saveOrder(order);
+        renderOrderModal();
+        updateBossOrderBadges();
+    }
+    function clearOrder() {
+        saveOrder({});
+        renderOrderModal();
+        updateBossOrderBadges();
+    }
+    // Keep saved priority order for the selected bosses, then append any
+    // unnumbered bosses in the same window by nearest spawn.
+    function orderedWaveList(maxMs, nowMs) {
+        const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+        const targets = loadTargets();
+        const order = loadOrder();
+        const rows = bosses
+            .map(b => {
+                const target = targets[b.id];
+                const remaining = target != null ? target - now : null;
+                return { boss: b, target, remaining };
+            })
+            .filter(r => r.remaining != null && r.remaining > 0 && r.remaining <= maxMs);
+        const numbered = rows
+            .filter(r => order[String(r.boss.id)] != null)
+            .sort((a, b) => (order[String(a.boss.id)] - order[String(b.boss.id)]));
+        const unnumbered = rows
+            .filter(r => order[String(r.boss.id)] == null)
+            .sort((a, b) => a.target - b.target);
+        return [...numbered, ...unnumbered];
+    }
+    function masterPriorityList(now) {
+        const targets = loadTargets();
+        const order = loadOrder();
+        return bosses
+            .map((boss, index) => {
+                const priority = Number(order[String(boss.id)]);
+                if (!Number.isFinite(priority) || priority <= 0) return null;
+                const rawTarget = targets[boss.id];
+                const target = rawTarget != null && Number.isFinite(Number(rawTarget))
+                    ? Number(rawTarget)
+                    : null;
+                return {
+                    boss,
+                    index,
+                    priority,
+                    target,
+                    remaining: target != null ? target - now : null
+                };
+            })
+            .filter(Boolean)
+            .sort((a, b) => a.priority - b.priority || a.index - b.index);
+    }
+    function copyWaveOrder(mode) {
+        const now = Date.now();
+        const full = mode === 'full';
+        const masterList = masterPriorityList(now);
+        const rows = full ? masterList
+            : masterList.filter(r => r.remaining != null && r.remaining > 0 && r.remaining <= WAVE30_MS);
+        const lines = rows.length
+            ? rows.map((r, i) => {
+                const timing = r.remaining != null
+                    ? ` (in ${Math.max(0, Math.ceil(r.remaining / MINUTE_MS))} min)`
+                    : ' (timer unset)';
+                const listNumber = full ? r.priority : i + 1;
+                return `${listNumber}. ${r.boss.name}${timing}`;
+            })
+            : [full
+                ? 'No bosses selected in the master priority order.'
+                : 'No selected bosses spawn within 30 minutes.'];
+        const title = full ? 'GEM Full Boss Order' : 'GEM Current Wave Order';
+        const text = `${title} (${new Date().toLocaleTimeString()})\n` + lines.join('\n');
+        const done = () => showToast('Guild Order', full
+            ? 'Full saved priority order copied to clipboard.'
+            : 'Current wave order copied to clipboard.');
+        const fail = () => showToast('Guild Order', 'Copy failed — clipboard unavailable.');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, fail);
+        } else {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                const ok = document.execCommand('copy');
+                document.body.removeChild(ta);
+                ok ? done() : fail();
+            } catch (e) { fail(); }
+        }
+    }
+
+    function renderOrderGrid() {
+        const order = loadOrder();
+        return bosses.map(b => {
+            const num = order[String(b.id)];
+            const src = portraitSrc(b);
+            const name = escapeHtml(b.name);
+            return `<button type="button" class="order-portrait-btn${num != null ? ' order-portrait-btn--active' : ''}"
+                data-boss-id="${escapeHtml(b.id)}" aria-pressed="${num != null ? 'true' : 'false'}"
+                title="${num != null ? `Order #${num} - tap to clear` : 'Tap to assign order'}"
+                onclick="fieldBosses.toggleOrderNumber('${escapeHtml(b.id)}')">
+                <span class="order-badge">${num != null ? '#' + num : '+'}</span>
+                ${src ? `<img class="order-portrait" src="${src}" alt="${name}" onerror="this.style.display='none';">` : ''}
+                <span class="order-name">${name}</span>
+            </button>`;
+        }).join('');
+    }
+    function renderOrderWaveList() {
+        const order = loadOrder();
+        const rows = orderedWaveList(30 * MINUTE_MS);
+        if (!rows.length) {
+            return '<div class="order-wave-empty">No bosses are due within 30 minutes. Sync a boss timer, then copy the order for your guild.</div>';
+        }
+        return `<ol class="order-wave-list">` + rows.map(r => {
+            const num = order[String(r.boss.id)];
+            const mins = r.remaining != null ? Math.max(0, Math.ceil(r.remaining / MINUTE_MS)) : '?';
+            const orderTag = num != null ? `<span class="order-badge order-badge--inline">#${num}</span>` : '';
+            return `<li>${orderTag}${escapeHtml(r.boss.name)} <span class="order-wave-time">${mins} min</span></li>`;
+        }).join('') + `</ol>`;
+    }
+    function updateBossOrderBadges() {
+        const order = loadOrder();
+        document.querySelectorAll('#bosses .boss-card').forEach(card => {
+            const wrapper = card.querySelector('.boss-portrait-wrapper');
+            if (!wrapper) return;
+            const id = String(card.getAttribute('data-boss-id'));
+            const savedRank = Number(order[id]);
+            const rank = Number.isFinite(savedRank) && savedRank > 0 ? savedRank : null;
+            let badge = wrapper.querySelector('.boss-order-badge');
+            if (rank != null) {
+                if (!badge) {
+                    badge = document.createElement('span');
+                    badge.className = 'boss-order-badge';
+                    badge.setAttribute('aria-label', `Master priority #${rank}`);
+                    wrapper.appendChild(badge);
+                }
+                badge.textContent = `#${rank}`;
+                badge.setAttribute('aria-label', `Master priority #${rank}`);
+            } else if (badge) {
+                badge.remove();
+            }
+        });
+        const wave = document.getElementById('order-wave-list');
+        if (wave) wave.innerHTML = renderOrderWaveList();
+    }
+    function renderOrderModal() {
+        const grid = document.getElementById('order-grid');
+        if (grid) grid.innerHTML = renderOrderGrid();
+        const wave = document.getElementById('order-wave-list');
+        if (wave) wave.innerHTML = renderOrderWaveList();
+    }
+    function switchMainTab(tab) {
+        const showOrder = tab === 'guild-order';
+        const timers = document.getElementById('timers-view');
+        const order = document.getElementById('guild-order-view');
+        if (timers) timers.hidden = showOrder;
+        if (order) order.hidden = !showOrder;
+        ['timers', 'guild-order'].forEach(name => {
+            const button = document.getElementById(`main-tab-${name}`);
+            if (!button) return;
+            const active = name === (showOrder ? 'guild-order' : 'timers');
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        if (showOrder) renderOrderModal();
+    }
+    function openOrderModal() {
+        switchMainTab('guild-order');
+    }
+    function closeOrderModal() {
+        switchMainTab('timers');
+    }
+    let orderListenersBound = false;
+    function bindOrderModalListeners() {
+        if (orderListenersBound) return;
+        orderListenersBound = true;
+        document.querySelectorAll('.main-tab-btn[data-main-tab]').forEach(button => {
+            button.addEventListener('click', () => switchMainTab(button.getAttribute('data-main-tab')));
+        });
+        const clear = document.getElementById('order-clear-btn');
+        if (clear) clear.addEventListener('click', clearOrder);
+        const copyCurrent = document.getElementById('order-copy-current-btn');
+        if (copyCurrent) copyCurrent.addEventListener('click', () => copyWaveOrder('current'));
+        const copyFull = document.getElementById('order-copy-full-btn');
+        if (copyFull) copyFull.addEventListener('click', () => copyWaveOrder('full'));
+    }
+
     // ----- Data loading (IPC preferred, fetch fallback) -----
     async function loadBosses() {
         if (defaultBosses.length) return bosses; // base data already loaded
@@ -879,18 +1451,22 @@
     }
 
     // ----- Boot (idempotent; renderer.js also calls renderFieldBosses) -----
-    async function renderFieldBosses() {
-        if (booted) return;
-        booted = true;
-        const now = Date.now();
-        await loadBosses();
-        ensureDefaults(now); // fill missing targets from the epoch anchor (Fix 1)
-        bindSyncModalListeners();
-        autoRollExpired(now);
-        renderBosses(loadTargets(), now);
-        startTick(); // start the 1s countdown tick (Fix 2)
-        // Re-sync Android background alarms with persisted boss targets (no-op on Electron).
-        if (window.__gemResyncAlarms) { window.__gemResyncAlarms(); }
+    function renderFieldBosses() {
+        if (bootPromise) return bootPromise;
+        bootPromise = (async function () {
+            const now = Date.now();
+            await loadBosses();
+            migrateGroupBTargets(Date.now());
+            ensureDefaults(now); // fill missing targets from the epoch anchor (Fix 1)
+            bindSyncModalListeners();
+            bindOrderModalListeners();
+            autoRollExpired(now);
+            renderBosses(loadTargets(), now);
+            startTick(); // start the 1s countdown tick (Fix 2)
+            // Re-sync Android background alarms with persisted boss targets (no-op on Electron).
+            if (window.__gemResyncAlarms) { window.__gemResyncAlarms(); }
+        })();
+        return bootPromise;
     }
 
     // ----- Public API (namespaced + flat inline-handler globals) -----
@@ -909,13 +1485,41 @@
         toggleBossNotify,
         toggleTierNotify,
         isNotifyEnabled,
+        setBossNotify,
         refreshNotifyUI,
+        getBosses: () => bosses.slice(),
+        getBossTargets: loadTargets,
+        getAlertLeadTime: () => earlyAlertMinutes,
+        setAlertLeadTime,
         // Exposed for programmatic use / regression tests:
         applySyncCascade,
         tierMs,
         defaultTargetTime,
+        nextFixedSlotMs,
+        isOnFixedSlotMs,
+        nearestFixedSlotMs,
+        previousFixedSlotMs,
+        snapSyncTargetTime,
+        autoRollExpired,
+        isCanonicalGroupBTarget,
+        nextCanonicalGroupBTarget,
+        migrateGroupBTargets,
+        getGroupBDiagnostics,
+        formatGroupBDiagnostics,
+        roundToWave30Min,
         defaultNotifyOn,
         tierState,
+        // Guild Order picker (v1.1.0):
+        loadOrder,
+        saveOrder,
+        toggleOrderNumber,
+        clearOrder,
+        orderedWaveList,
+        copyWaveOrder,
+        openOrderModal,
+        closeOrderModal,
+        switchMainTab,
+        renderOrderModal,
         // Dynamic tiers: unique respawnMaxMinutes (ascending) + label format
         tierMinutesList,
         formatTierLabel,
@@ -949,6 +1553,7 @@
     window.startTick = startTick;
     window.toggleBossNotify = toggleBossNotify;
     window.toggleTierNotify = toggleTierNotify;
+    window.toggleOrderNumber = toggleOrderNumber;
 
     // Self-boot fallback.
     if (document.readyState === 'loading') {

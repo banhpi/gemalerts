@@ -20,6 +20,8 @@
   var LN = CAP && CAP.Plugins && CAP.Plugins.LocalNotifications || null;
   var FP = CAP && CAP.Plugins && CAP.Plugins.FilePicker || null;
 
+  document.documentElement.classList.add('android-build');
+
   // ---- Preferences store (localStorage) -----------------------------------
   var PREFS_KEY = 'gemAlerts.data'; // { settings: {...}, timers: [...] }
 
@@ -86,6 +88,17 @@
     return Promise.resolve(null);
   }
 
+  function openExternal(url) {
+    try {
+      var parsed = new URL(url);
+      if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') return Promise.resolve(false);
+      window.open(parsed.toString(), '_system');
+      return Promise.resolve(true);
+    } catch (e) {
+      return Promise.resolve(false);
+    }
+  }
+
   // ---- gemApi emulation ---------------------------------------------------
   var gemApi = {
     // Matches Electron loadData(): { settings: {...}, timers: [...] }
@@ -112,7 +125,8 @@
         return r.json();
       });
     },
-    pickImage: pickImage
+    pickImage: pickImage,
+    openExternal: openExternal
   };
 
   // On Android window.gemApi is undefined until this runs, so this is safe.

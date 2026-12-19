@@ -1,6 +1,6 @@
 {
   "name": "gem-alerts",
-  "version": "1.0.1",
+  "version": "1.3.2",
   "description": "GEM (Guild of Dusk) Alerts — boss spawn timers, LoD: Night and faction event reminders with native Windows notifications",
   "author": "BanhPi",
   "main": "main.js",
@@ -18,7 +18,7 @@
     "appId": "com.gem.alerts",
     "productName": "GEM Alerts",
     "directories": {
-      "output": "dist"
+      "output": "dist-v1.3.2"
     },
     "files": [
       "main.js",
