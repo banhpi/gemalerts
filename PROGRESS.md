@@ -15,3 +15,5 @@
 - [x] Group B force-alignment on startup: `migrateGroupBTargets` no longer skips based on `GROUP_B_MIGRATION_KEY`; every Group B boss target off the `21:00:00-05:00` 10-hour grid is replaced with `nextCanonicalGroupBTarget(now, GROUP_B_ANCHOR_MS)` (9:00 PM ET, then 10h steps). Groups A and C untouched.
 - [x] Commit b69821c, tag v1.3.2 (forced), pushed to main
 - [x] GitHub Release v1.3.2 assets replaced: gem-alerts-setup.exe (129MB, new digest) + gem-alerts-1.3.2.apk (5.9MB, new digest)
+- [x] Fixed package.json build.files: replaced renderer.js + weeklySchedule.js with dashboard.js + updateChecker.js so the packaged .exe includes all required app files (previous .exe was blank because electron-builder excluded dashboard.js/updateChecker.js)
+- [x] Rebuilt Windows .exe with fixed files array and re-uploaded to v1.3.2 GitHub Release
