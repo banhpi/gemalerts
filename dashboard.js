@@ -196,6 +196,8 @@ const WORLD_EVENTS = [
     }
 
     function zoneParts(timestamp, timeZone) {
+        const date = new Date(timestamp);
+        if (!Number.isFinite(date.getTime())) return null;
         const parts = new Intl.DateTimeFormat('en-US', {
             timeZone,
             year: 'numeric',
@@ -205,7 +207,7 @@ const WORLD_EVENTS = [
             minute: '2-digit',
             second: '2-digit',
             hourCycle: 'h23'
-        }).formatToParts(new Date(timestamp));
+        }).formatToParts(date);
         return Object.fromEntries(parts.filter(part => part.type !== 'literal')
             .map(part => [part.type, Number(part.value)]));
     }
@@ -220,11 +222,13 @@ const WORLD_EVENTS = [
         let guess = target;
         for (let attempt = 0; attempt < 4; attempt++) {
             const actual = zoneParts(guess, timeZone);
+            if (!actual) return null;
             const represented = Date.UTC(actual.year, actual.month - 1, actual.day,
                 actual.hour, actual.minute, actual.second);
             guess += target - represented;
         }
         const actual = zoneParts(guess, timeZone);
+        if (!actual) return null;
         if (actual.year !== date.year || actual.month !== date.month || actual.day !== date.day
             || actual.hour !== hour || actual.minute !== minute) return null;
         return guess;
@@ -233,6 +237,7 @@ const WORLD_EVENTS = [
     function scheduleOccurrences(schedule, now) {
         const [hour, minute] = schedule.time.split(':').map(Number);
         const currentDate = zoneParts(now, schedule.timeZone);
+        if (!currentDate) return [];
         const occurrences = [];
         for (let offset = -1; offset <= 8; offset++) {
             const date = addCalendarDays(currentDate, offset);
@@ -554,19 +559,6 @@ const WORLD_EVENTS = [
         }
     }
 
-    async function copyGroupBDiagnostics() {
-        const report = window.fieldBosses.getGroupBDiagnostics();
-        const text = window.fieldBosses.formatGroupBDiagnostics(report);
-        try {
-            if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('Clipboard unavailable');
-            await navigator.clipboard.writeText(text);
-            window.fieldBosses.showToast('Group B Diagnostics', 'Read-only diagnostics copied. Send this text from both installations.');
-        } catch (error) {
-            console.error('Copy Group B Diagnostics failed:', error);
-            window.fieldBosses.showToast('Group B Diagnostics', 'Copy failed. Clipboard access was denied.');
-        }
-    }
-
     function loadWarSchedule() {
         const saved = readJson(STORAGE.war, null);
         if (saved && Number.isInteger(saved.day) && saved.day >= 0 && saved.day <= 6
@@ -601,6 +593,10 @@ const WORLD_EVENTS = [
             }
             if (run.startsAt != null && Number.isFinite(Number(run.startsAt))) {
                 const parts = zoneParts(Number(run.startsAt), DEFAULT_FACTION_WAR.timeZone);
+                if (!parts) {
+                    changed = true;
+                    return;
+                }
                 const day = new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
                 valid.push({
                     id: run.id,
@@ -858,11 +854,11 @@ const WORLD_EVENTS = [
     }
 
     function render(now) {
-        renderBossGroups();
-        renderFactionCard(now);
-        renderEventsCard(now);
-        updateBossHero(now);
-        updateHiddenButton();
+        try { renderBossGroups(); } catch (error) { console.error('renderBossGroups failed:', error); }
+        try { renderFactionCard(now); } catch (error) { console.error('renderFactionCard failed:', error); }
+        try { renderEventsCard(now); } catch (error) { console.error('renderEventsCard failed:', error); }
+        try { updateBossHero(now); } catch (error) { console.error('updateBossHero failed:', error); }
+        try { updateHiddenButton(); } catch (error) { console.error('updateHiddenButton failed:', error); }
     }
 
     function updateBossHero(now) {
@@ -957,13 +953,13 @@ const WORLD_EVENTS = [
 
     function tick() {
         const now = Date.now();
-        updateBossHero(now);
-        renderFactionHero(now);
-        updateWarCountdown(now);
-        updateDungeonCountdowns(now);
-        updateEventsHero(now);
-        updateEventCountdowns(now);
-        checkScheduledAlerts(now);
+        try { updateBossHero(now); } catch (error) { console.error('tick updateBossHero failed:', error); }
+        try { renderFactionHero(now); } catch (error) { console.error('tick renderFactionHero failed:', error); }
+        try { updateWarCountdown(now); } catch (error) { console.error('tick updateWarCountdown failed:', error); }
+        try { updateDungeonCountdowns(now); } catch (error) { console.error('tick updateDungeonCountdowns failed:', error); }
+        try { updateEventsHero(now); } catch (error) { console.error('tick updateEventsHero failed:', error); }
+        try { updateEventCountdowns(now); } catch (error) { console.error('tick updateEventCountdowns failed:', error); }
+        try { checkScheduledAlerts(now); } catch (error) { console.error('tick checkScheduledAlerts failed:', error); }
     }
 
     function setGroupAlerts(groupId) {
@@ -1062,7 +1058,6 @@ const WORLD_EVENTS = [
         chime.addEventListener('change', () => window.fieldBosses.setChimePreset(chime.value));
         document.getElementById('preview-chime').addEventListener('click', () => window.fieldBosses.playChime());
         document.getElementById('copy-guild-order').addEventListener('click', copyGuildOrder);
-        document.getElementById('copy-group-b-diagnostics').addEventListener('click', copyGroupBDiagnostics);
         document.getElementById('edit-order-button').addEventListener('click', openOrderDialog);
         document.getElementById('close-order-dialog').addEventListener('click', () => document.getElementById('order-dialog').close());
         document.getElementById('done-order-button').addEventListener('click', () => document.getElementById('order-dialog').close());

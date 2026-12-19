@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#101722">
+    <title>GEM Alerts</title>
+    <link rel="stylesheet" href="styles.css"><script src="shim.js"></script>
+<script src="alarmScheduler.js"></script>
+  
+</head>
+<body>
+    <header class="dashboard-header">
+        <a class="brand" href="#" aria-label="GEM Alerts home">
+            <span class="brand-mark" aria-hidden="true">✦</span>
+            <span class="brand-copy">
+                <strong>GEM Alerts</strong>
+                <small>by BanhPi</small>
+            </span>
+            <span class="dashboard-version-badge">v1.3.2</span>
+        </a>
+        <div class="utility-bar" aria-label="Dashboard utilities">
+            <label class="utility-control">
+                <span aria-hidden="true">♟</span>
+                <span class="visually-hidden">Alert lead time</span>
+                <select id="alert-lead-time" aria-label="Alert lead time">
+                    <option value="1">Alert: 1 min before</option>
+                    <option value="5">Alert: 5 mins before</option>
+                    <option value="10">Alert: 10 mins before</option>
+                    <option value="15">Alert: 15 mins before</option>
+                    <option value="20">Alert: 20 mins before</option>
+                    <option value="30">Alert: 30 mins before</option>
+                    <option value="45">Alert: 45 mins before</option>
+                    <option value="60">Alert: 60 mins before</option>
+                </select>
+            </label>
+            <label class="utility-control sound-control">
+                <span aria-hidden="true">◖</span>
+                <span class="visually-hidden">Alert sound</span>
+                <select id="chime-preset" class="sound-select" aria-label="Alert sound">
+                    <option value="gentle-chime">Gentle Chime</option>
+                    <option value="crystal-bell">Crystal Bell</option>
+                    <option value="war-horn">War Horn</option>
+                    <option value="double-ping">Double Ping</option>
+                    <option value="muted">Muted</option>
+                </select>
+                <button type="button" class="utility-play" id="preview-chime" aria-label="Preview alert sound" title="Preview sound">▶</button>
+            </label>
+            <button type="button" class="utility-button copy-order-button" id="copy-guild-order">▣ <span>Copy Guild Order</span></button>
+            <button type="button" class="utility-button" id="edit-order-button">Edit Order</button>
+            <button type="button" class="utility-button" id="show-hidden-button" aria-pressed="false">Show Hidden (0)</button>
+            <button type="button" class="utility-button" id="check-for-updates-button">Check For Updates</button>
+        </div>
+    </header>
+
+    <main class="dashboard-grid" id="dashboard-grid">
+        <section class="dashboard-card dashboard-card--bosses" aria-labelledby="bosses-title">
+            <div class="dashboard-card-heading">
+                <span class="card-emblem" aria-hidden="true">⚜</span>
+                <h1 id="bosses-title">BOSSES</h1>
+            </div>
+            <div class="card-content">
+                <div class="soonest-box soonest-box--bosses" id="boss-soonest" aria-live="polite"></div>
+                <div class="boss-groups" id="boss-groups"></div>
+                <p class="hidden-summary" id="hidden-summary"></p>
+            </div>
+        </section>
+
+        <section class="dashboard-card dashboard-card--faction" aria-labelledby="faction-title">
+            <div class="dashboard-card-heading">
+                <span class="card-emblem" aria-hidden="true">⚔</span>
+                <h1 id="faction-title">FACTION</h1>
+            </div>
+            <div class="card-content">
+                <div class="soonest-box soonest-box--faction" id="faction-soonest" aria-live="polite"></div>
+                <div class="dashboard-section">
+                    <h2>Faction War Schedule</h2>
+                    <div class="schedule-row war-schedule-row" id="faction-war-row"></div>
+                </div>
+                <div class="dashboard-section">
+                    <h2>Guild Dungeon Runs</h2>
+                    <div class="schedule-list" id="dungeon-runs"></div>
+                    <button type="button" class="add-run-button" id="add-dungeon-run">＋ Add Dungeon Run</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="dashboard-card dashboard-card--events" aria-labelledby="events-title">
+            <div class="dashboard-card-heading">
+                <span class="card-emblem" aria-hidden="true">◈</span>
+                <h1 id="events-title">EVENTS</h1>
+            </div>
+            <div class="card-content">
+                <div class="soonest-box soonest-box--events" id="events-soonest" aria-live="polite"></div>
+                <div class="dashboard-section">
+                    <h2>Scheduled World Events</h2>
+                    <div class="schedule-list" id="world-event-list"></div>
+                </div>
+                <p class="events-footnote">Timed automatically via server schedule</p>
+            </div>
+        </section>
+    </main>
+
+    <dialog class="dashboard-dialog order-dialog" id="order-dialog">
+        <div class="order-dialog-header">
+            <div>
+                <h2>Master Priority Order</h2>
+                <p>Tap a portrait to assign the next rank. Tap a ranked portrait to remove it.</p>
+            </div>
+            <button type="button" class="small-button" id="close-order-dialog" aria-label="Close order editor">✕</button>
+        </div>
+        <div class="master-priority-grid" id="master-priority-grid"></div>
+        <div class="dialog-actions">
+            <button type="button" class="small-button" id="clear-order-button">Clear Order</button>
+            <button type="button" class="primary-button" id="done-order-button">Done</button>
+        </div>
+    </dialog>
+
+    <dialog class="dashboard-dialog" id="war-dialog">
+        <form id="war-form">
+            <h2>Edit Faction War Schedule</h2>
+            <label>Weekly day
+                <select id="war-day">
+                    <option value="0">Sunday</option>
+                    <option value="1">Monday</option>
+                    <option value="2">Tuesday</option>
+                    <option value="3">Wednesday</option>
+                    <option value="4">Thursday</option>
+                    <option value="5">Friday</option>
+                    <option value="6">Saturday</option>
+                </select>
+            </label>
+            <label>Time (Eastern)
+                <input type="time" id="war-time" required>
+            </label>
+            <div class="dialog-actions">
+                <button type="button" class="small-button" id="cancel-war-edit">Cancel</button>
+                <button type="submit" class="primary-button">Save Schedule</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog class="dashboard-dialog" id="dungeon-dialog">
+        <form id="dungeon-form">
+            <h2 id="dungeon-dialog-title">Add Dungeon Run</h2>
+            <label>Day of Week
+                <select id="dungeon-day" required>
+                    <option value="0">Sunday</option>
+                    <option value="1">Monday</option>
+                    <option value="2">Tuesday</option>
+                    <option value="3">Wednesday</option>
+                    <option value="4">Thursday</option>
+                    <option value="5">Friday</option>
+                    <option value="6">Saturday</option>
+                </select>
+            </label>
+            <label>Time (Eastern)
+                <input type="time" id="dungeon-time" required>
+            </label>
+            <div class="dialog-actions">
+                <button type="button" class="small-button" id="cancel-dungeon-edit">Cancel</button>
+                <button type="submit" class="primary-button">Save Run</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog class="dashboard-dialog update-dialog" id="update-dialog">
+        <form method="dialog" id="update-form">
+            <h2 id="update-dialog-title">Check For Updates</h2>
+            <p id="update-status" aria-live="polite">Checking for updates…</p>
+            <div id="update-release-details" hidden>
+                <p>Release <strong id="update-release-version"></strong> is available.</p>
+                <pre id="update-release-notes"></pre>
+            </div>
+            <div class="dialog-actions">
+                <button type="button" class="small-button" id="close-update-dialog">Close</button>
+                <button type="button" class="primary-button" id="open-download-page" hidden>Open Download Page</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="updateChecker.js"></script>
+    <script src="fieldBosses.js"></script>
+    <script src="dashboard.js"></script>
+</body>
+</html>
