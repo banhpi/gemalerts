@@ -13,3 +13,5 @@
 - [x] v1.3.2 GitHub Release created: https://github.com/banhpi/gemalerts/releases/tag/v1.3.2
 - [x] Assets uploaded: gem-alerts-setup.exe (129MB) + gem-alerts-1.3.2.apk (5.9MB)
 - [x] Group B force-alignment on startup: `migrateGroupBTargets` no longer skips based on `GROUP_B_MIGRATION_KEY`; every Group B boss target off the `21:00:00-05:00` 10-hour grid is replaced with `nextCanonicalGroupBTarget(now, GROUP_B_ANCHOR_MS)` (9:00 PM ET, then 10h steps). Groups A and C untouched.
+- [x] Commit b69821c, tag v1.3.2 (forced), pushed to main
+- [x] GitHub Release v1.3.2 assets replaced: gem-alerts-setup.exe (129MB, new digest) + gem-alerts-1.3.2.apk (5.9MB, new digest)
