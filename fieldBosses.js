@@ -468,7 +468,6 @@
     }
 
     function migrateGroupBTargets(now) {
-        if (localStorage.getItem(GROUP_B_MIGRATION_KEY) === '1') return false;
         if (!Number.isFinite(GROUP_B_ANCHOR_MS)) return false;
 
         const targets = loadTargets();
